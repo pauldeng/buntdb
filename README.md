@@ -3,7 +3,7 @@
     src="logo.png"
     width="307" height="150" border="0" alt="BuntDB">
 <br>
-<a href="https://godoc.org/github.com/tidwall/buntdb"><img src="https://img.shields.io/badge/go-documentation-blue.svg?style=flat-square" alt="Godoc"></a>
+<a href="https://pkg.go.dev/github.com/pauldeng/buntdb"><img src="https://img.shields.io/badge/go-documentation-blue.svg?style=flat-square" alt="Godoc"></a>
 <a href="https://github.com/tidwall/buntdb/blob/master/LICENSE"><img src="https://img.shields.io/github/license/tidwall/buntdb.svg?style=flat-square" alt="LICENSE"></a>
 </p>
 
@@ -30,7 +30,7 @@ Features
 ========
 
 - In-memory database for [fast reads and writes](#performance)
-- Embeddable with a [simple API](https://godoc.org/github.com/tidwall/buntdb)
+- Embeddable with a [simple API](https://pkg.go.dev/github.com/pauldeng/buntdb)
 - [Spatial indexing](#spatial-indexes) for up to 20 dimensions, which is useful for geospatial data
 - Index fields inside [JSON](#json-indexes) documents
 - [Collate i18n indexes](#collate-i18n-indexes) with the optional [collate package](https://github.com/tidwall/collate)
@@ -73,17 +73,10 @@ To use BuntDB, install Go.
 Then run `go get`:
 
 ```sh
-$ go get -u github.com/tidwall/buntdb
+$ go get github.com/pauldeng/buntdb
 ```
 
-This command retrieves the upstream module `github.com/tidwall/buntdb`.
-To use this fork, clone it.
-Then add a `replace` directive to the `go.mod` file of your project.
-The path in the directive is the directory of the clone:
-
-```
-replace github.com/tidwall/buntdb => ../buntdb
-```
+The module path of this fork is `github.com/pauldeng/buntdb`.
 
 This fork needs Go 1.27.3 or later.
 
@@ -98,7 +91,7 @@ package main
 import (
 	"log"
 
-	"github.com/tidwall/buntdb"
+	"github.com/pauldeng/buntdb"
 )
 
 func main() {
@@ -487,7 +480,7 @@ package main
 import (
 	"fmt"
 
-	"github.com/tidwall/buntdb"
+	"github.com/pauldeng/buntdb"
 )
 
 func main() {

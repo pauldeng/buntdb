@@ -1,4 +1,4 @@
-module github.com/tidwall/buntdb
+module github.com/pauldeng/buntdb
 
 go 1.27.3
 
