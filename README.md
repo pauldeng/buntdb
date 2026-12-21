@@ -691,6 +691,12 @@ It checks whether an item is due and whether a shrink is due.
 For the expiration step, it takes the write lock only when an item is due.
 
 **Behavior change.**
+Upstream gave the deadline of `Set` a monotonic clock reading, but not the deadlines that a load reads from the file.
+After a wall clock step, the same item could then expire at a different time before and after a reopen.
+This fork uses the wall clock for all deadlines.
+After the system clock steps, an item expires at its deadline in the new wall clock time.
+
+**Behavior change.**
 Upstream held the write lock during the `EverySecond` sync.
 This fork syncs without any lock, so readers and writers do not wait for the sync.
 If `Shrink` or `Close` closes the file during the sync, the sync can fail.

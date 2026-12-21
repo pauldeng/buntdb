@@ -1320,7 +1320,7 @@ func (db *DB) readLoad(rd io.Reader, modTime time.Time) (n int64, err error) {
 				var exat time.Time
 				now := time.Now()
 				if arg == "ex" {
-					exat = legacyExpiry(ex, modTime, now)
+					exat = legacyExpiry(ex, modTime, now).Round(0)
 				} else {
 					exat = time.Unix(ex, 0)
 				}
@@ -2030,8 +2030,10 @@ func (tx *Tx) Set(key, value string, opts *SetOptions) (previousValue string,
 	if opts != nil {
 		if opts.Expires {
 			// The caller is requesting that this item expires. Convert the
-			// TTL to an absolute time and bind it to the item.
-			item.opts = &dbItemOpts{ex: true, exat: time.Now().Add(opts.TTL)}
+			// TTL to an absolute time and bind it to the item. Round(0) removes
+			// the monotonic reading: all deadlines use the wall clock, as the
+			// deadlines that a load reads from the file do.
+			item.opts = &dbItemOpts{ex: true, exat: time.Now().Add(opts.TTL).Round(0)}
 		}
 	}
 	// Insert the item into the keys tree.
