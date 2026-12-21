@@ -60,7 +60,7 @@ The text uses the past tense only for upstream or earlier behavior and for measu
 | U1b | GJSON v1.20.1 changes the order of some JSON index values. | [JSON index changes with GJSON v1.20.1](#json-index-changes-with-gjson-v1201) |
 | U2 | btree v2 makes scans over many items slower. | [Performance changes with btree v2](#performance-changes-with-btree-v2) |
 | S1 | `DB.Sync` syncs the database file and its directory at a known point. | [Sync at a known point](#sync-at-a-known-point) |
-| T1, T2 | The expiration sweep takes the write lock only when an item is due, and the `EverySecond` sync runs without a lock. | [Background task](#background-task) |
+| T1, T2, T3 | The expiration sweep takes the write lock only when an item is due, and deletes due items in batches of at most 1,000. The `EverySecond` sync runs without a lock. | [Background task](#background-task) |
 
 [Other changes](#other-changes-from-upstream) lists more differences.
 
@@ -679,8 +679,9 @@ Each run does these steps:
 3. If the database file grows enough, it shrinks the file.
    See `AutoShrinkPercentage` and `AutoShrinkMinSize` in [Config](#config).
 
-When items are due, the step that handles them runs one read/write transaction for all of them.
-Readers and writers wait while it runs.
+When items are due and no callback is set, the step deletes them in read/write transactions of at most 1,000 items.
+Readers and writers can run between two of them.
+With an `OnExpired` or `OnExpiredSync` callback, the step runs one read/write transaction for all due items.
 An automatic `Shrink` takes its own locks, as [Append-only File](#append-only-file) describes.
 
 **Behavior change.**
@@ -689,6 +690,14 @@ A run that waited for the write lock behind a long read-only transaction also he
 This fork first looks with the read lock.
 It checks whether an item is due and whether a shrink is due.
 For the expiration step, it takes the write lock only when an item is due.
+
+**Behavior change.**
+Upstream deleted all due items in one transaction.
+When many items expire at the same time, readers and writers then waited for all of them.
+For example, 1,000,000 items that expire together held the write lock for about 1.5 s.
+This fork deletes them in batches of at most 1,000 (a few ms each), and readers and writers can run between two batches.
+One sweep deletes at most as many items as were in the expiration index when it started.
+Items that become due during the sweep wait for the next run.
 
 **Behavior change.**
 An older format stored a TTL that counts from the file modified time (`ex`).

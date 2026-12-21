@@ -4,10 +4,61 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
+
+// TestTickExpireBatches checks that one tick deletes more expired items than one batch holds, in the
+// memory and in the file, and keeps the live items.
+func TestTickExpireBatches(t *testing.T) {
+	old := tickInterval
+	tickInterval = 0
+	defer func() { tickInterval = old }()
+	path := filepath.Join(t.TempDir(), "x.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 2*expireBatch + 7
+	if err := db.Update(func(tx *Tx) error {
+		for i := range n {
+			if _, _, err := tx.Set("k"+strconv.Itoa(i), "v", &SetOptions{Expires: true, TTL: time.Millisecond}); err != nil {
+				return err
+			}
+		}
+		_, _, err := tx.Set("live", "1", &SetOptions{Expires: true, TTL: time.Hour})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	if db.tick(func(*os.File) error { return nil }) {
+		t.Fatal("tick reports a closed database")
+	}
+	length := func(db *DB) int {
+		var l int
+		_ = db.View(func(tx *Tx) error { l, _ = tx.Len(); return nil })
+		return l
+	}
+	if l := length(db); l != 1 {
+		t.Fatalf("len %d after the tick, want 1", l)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// The file has the deletes: a load finds only the live item, also with the expired items
+	// still in the future of the load (the deletes come after the sets).
+	db, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if l := length(db); l != 1 {
+		t.Fatalf("len %d after the load, want 1", l)
+	}
+}
 
 // TestExpiryUsesWallClock checks that Set and a load give deadlines without a
 // monotonic reading, so that the expires tree has one order and a reopen keeps
@@ -31,6 +82,23 @@ func TestExpiryUsesWallClock(t *testing.T) {
 		if item == nil || strings.Contains(item.opts.exat.String(), " m=") {
 			t.Fatalf("%s: deadline has a monotonic reading or is missing: %v", k, item)
 		}
+	}
+}
+
+// TestTickStopsWithoutProgress checks that a tick ends when a full batch deletes
+// nothing: here the expires tree holds due items that are not in the keys tree.
+func TestTickStopsWithoutProgress(t *testing.T) {
+	db := manualTickDB(t, false)
+	past := time.Now().Add(-time.Hour)
+	for i := range 2 * expireBatch {
+		db.exps.Set(&dbItem{key: "orphan" + strconv.Itoa(i), opts: &dbItemOpts{ex: true, exat: past}})
+	}
+	done := make(chan bool, 1)
+	go func() { done <- db.tick(func(*os.File) error { return nil }) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("tick did not end")
 	}
 }
 

@@ -626,6 +626,10 @@ func (db *DB) backgroundManager(interval time.Duration) {
 	}
 }
 
+// expireBatch is the most expired items that one transaction of the background
+// task deletes. A larger batch holds the write lock for longer.
+const expireBatch = 1000
+
 // tickInterval is the period of the background manager, read by Open. Zero
 // starts no manager: tests use it and call tick by hand.
 var tickInterval = time.Second
@@ -661,20 +665,47 @@ func (db *DB) tick(syncFile func(*os.File) error) bool {
 	var expired []*dbItem
 	var onExpiredSync func(key, value string, tx *Tx) error
 	var err error
-	if due {
+	// Without a callback, the expired items are deleted in transactions of at most
+	// expireBatch items, so that readers and writers run between two of them. A
+	// callback gets all expired items in one transaction, as before. One sweep
+	// deletes at most as many items as the expires tree held at its first batch,
+	// so a writer cannot make the sweep longer.
+	var start time.Time
+	limit := -1
+	for more := due; more; {
+		more = false
+		deleted := 0
 		err = db.Update(func(tx *Tx) error {
+			if limit < 0 {
+				// Take the start time under the write lock, as before, so that
+				// items that became due while the tick waited are in this sweep.
+				start = time.Now().Round(0)
+				limit = db.exps.Len()
+			}
+			// Use the earlier of the start time and the time now, so that a
+			// wall clock step back does not make live items due.
+			pivot := time.Now().Round(0)
+			if start.Before(pivot) {
+				pivot = start
+			}
 			onExpired = db.config.OnExpired
 			if onExpired == nil {
 				onExpiredSync = db.config.OnExpiredSync
 			}
+			batch := onExpired == nil && onExpiredSync == nil
 			// produce a list of expired items that need removing
 			btreeAscendLessThan(db.exps, &dbItem{
-				opts: &dbItemOpts{ex: true, exat: time.Now()},
+				opts: &dbItemOpts{ex: true, exat: pivot},
 			}, func(item *dbItem) bool {
 				expired = append(expired, item)
-				return true
+				more = batch && len(expired) == min(expireBatch, limit)
+				return !more
 			})
-			if onExpired == nil && onExpiredSync == nil {
+			if batch {
+				// Delete reports ErrNotFound for an expired item, so count the
+				// progress with the size of the expires tree.
+				n0 := db.exps.Len()
+				defer func() { deleted = n0 - db.exps.Len() }()
 				for _, itm := range expired {
 					if _, err := tx.Delete(itm.key); err != nil {
 						// it's ok to get a "not found" because the
@@ -694,6 +725,15 @@ func (db *DB) tick(syncFile func(*os.File) error) bool {
 			}
 			return nil
 		})
+		// Stop on an error, on a batch that deleted nothing (it would find the
+		// same items again) and at the limit.
+		limit -= deleted
+		if err != nil || deleted == 0 || limit <= 0 {
+			more = false
+		}
+		if more {
+			expired = expired[:0]
+		}
 	}
 	if err == ErrDatabaseClosed {
 		return true
