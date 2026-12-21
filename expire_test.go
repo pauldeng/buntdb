@@ -2,6 +2,8 @@ package buntdb
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -43,5 +45,32 @@ func TestLoadFarExpiryKeepsDeadline(t *testing.T) {
 	}
 	if got := db.get("k").opts.exat.Unix(); got != far.Unix() {
 		t.Fatalf("loaded deadline %d, want %d", got, far.Unix())
+	}
+}
+
+// TestOpenRewritesLegacyEx checks that Open writes an "ex" record again as an "ae"
+// record, so that a later change of the file modified time does not move its deadline.
+func TestOpenRewritesLegacyEx(t *testing.T) {
+	old := tickInterval
+	tickInterval = 0
+	defer func() { tickInterval = old }()
+	path := filepath.Join(t.TempDir(), "x.db")
+	rec := "*5\r\n$3\r\nset\r\n$1\r\nk\r\n$1\r\nv\r\n$2\r\nex\r\n$4\r\n3600\r\n"
+	if err := os.WriteFile(path, []byte(rec), 0600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(b, []byte("\r\nex\r\n")) || !bytes.Contains(b, []byte("\r\nae\r\n")) {
+		t.Fatalf("file after open: %q", b)
 	}
 }

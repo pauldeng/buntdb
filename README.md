@@ -691,6 +691,12 @@ It checks whether an item is due and whether a shrink is due.
 For the expiration step, it takes the write lock only when an item is due.
 
 **Behavior change.**
+An older format stored a TTL that counts from the file modified time (`ex`).
+Each write to the file then moved the deadline of such an item.
+When `Open` reads an `ex` record, this fork writes the file again with absolute deadlines (`ae`).
+This adds about 250 ms to that `Open`.
+
+**Behavior change.**
 Upstream gave the deadline of `Set` a monotonic clock reading, but not the deadlines that a load reads from the file.
 After a wall clock step, the same item could then expire at a different time before and after a reopen.
 This fork uses the wall clock for all deadlines.

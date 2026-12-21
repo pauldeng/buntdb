@@ -102,6 +102,7 @@ type DB struct {
 	config    Config            // the database configuration
 	persist   bool              // do we write to disk
 	shrinking bool              // when an aof shrink is in-process.
+	legacyEx  bool              // the load read an "ex" (relative TTL) record
 	lastaofsz int64             // the size of the last shrink aof size
 }
 
@@ -229,6 +230,15 @@ func Open(path string) (*DB, error) {
 			// close on error, ignore close error
 			_ = db.file.Close()
 			return nil, err
+		}
+		// An "ex" record has a TTL that counts from the file modified time, so
+		// each later write to the file would give it a new deadline. Write the
+		// file again with absolute "ae" deadlines.
+		if db.legacyEx {
+			if err := db.Shrink(); err != nil {
+				_ = db.file.Close()
+				return nil, err
+			}
 		}
 	}
 	// start the background manager.
@@ -1320,6 +1330,7 @@ func (db *DB) readLoad(rd io.Reader, modTime time.Time) (n int64, err error) {
 				var exat time.Time
 				now := time.Now()
 				if arg == "ex" {
+					db.legacyEx = true
 					exat = legacyExpiry(ex, modTime, now).Round(0)
 				} else {
 					exat = time.Unix(ex, 0)
